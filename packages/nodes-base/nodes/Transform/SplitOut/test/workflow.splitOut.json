@@ -101,6 +101,20 @@
 			"type": "n8n-nodes-base.splitOut",
 			"typeVersion": 1,
 			"position": [80, 660]
+		},
+		{
+			"parameters": {
+				"fieldToSplitOut": "data",
+				"include": "allOtherFields",
+				"options": {
+					"destinationFieldName": "data.foo"
+				}
+			},
+			"id": "split-dot-notation-test",
+			"name": "Item Lists4",
+			"type": "n8n-nodes-base.splitOut",
+			"typeVersion": 1,
+			"position": [300, 800]
 		}
 	],
 	"pinData": {
@@ -336,6 +350,108 @@
 					}
 				}
 			}
+		],
+		"Item Lists4": [
+			{
+				"json": {
+					"data2": [
+						{
+							"text": "foo"
+						}
+					],
+					"data3": [
+						{
+							"text": "bar"
+						}
+					],
+					"data": {
+						"foo": {
+							"id": 3,
+							"char": "c"
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data2": [
+						{
+							"text": "foo"
+						}
+					],
+					"data3": [
+						{
+							"text": "bar"
+						}
+					],
+					"data": {
+						"foo": {
+							"id": 4,
+							"char": "d"
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data2": [
+						{
+							"text": "foo"
+						}
+					],
+					"data3": [
+						{
+							"text": "bar"
+						}
+					],
+					"data": {
+						"foo": {
+							"id": 5,
+							"char": "e"
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data2": [
+						{
+							"text": "foo"
+						}
+					],
+					"data3": [
+						{
+							"text": "bar"
+						}
+					],
+					"data": {
+						"foo": {
+							"id": 1,
+							"char": "a"
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data2": [
+						{
+							"text": "foo"
+						}
+					],
+					"data3": [
+						{
+							"text": "bar"
+						}
+					],
+					"data": {
+						"foo": {
+							"id": 2,
+							"char": "b"
+						}
+					}
+				}
+			}
 		]
 	},
 	"connections": {
@@ -370,6 +486,11 @@
 					},
 					{
 						"node": "Item Lists3",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Item Lists4",
 						"type": "main",
 						"index": 0
 					}
