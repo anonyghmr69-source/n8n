@@ -20,15 +20,12 @@ describe('DatabricksOAuth2Api Credential', () => {
 			]);
 		});
 
-		// Existing saved credentials have no stored grantType and rely on the default
 		it('should default to clientCredentials for backward compatibility', () => {
 			expect(field?.default).toBe('clientCredentials');
 		});
 	});
 
 	describe('OAuth URLs', () => {
-		// The strip handles hosts pasted with a trailing slash, which would
-		// otherwise produce a double slash Databricks 404s on
 		it('should build authUrl from the host with the trailing slash stripped', () => {
 			const field = property('authUrl');
 			expect(field?.type).toBe('hidden');
@@ -51,8 +48,6 @@ describe('DatabricksOAuth2Api Credential', () => {
 	describe('scope', () => {
 		const field = property('scope');
 
-		// offline_access makes Databricks issue a refresh token for the user grant;
-		// clientCredentials must keep resolving to exactly 'all-apis'
 		it('should stay hidden and add offline_access only for the authorization code grant', () => {
 			expect(field?.type).toBe('hidden');
 			expect(field?.default).toBe(
@@ -75,9 +70,6 @@ describe('DatabricksOAuth2Api Credential', () => {
 	describe('tokenExpiredStatusCode', () => {
 		const field = property('tokenExpiredStatusCode');
 
-		// The base `oAuth2Api` field is `doNotInherit`, so it must be re-declared
-		// here or `credentials.tokenExpiredStatusCode` is always undefined and token
-		// refresh stays hardcoded to 401.
 		it('should be declared so it reaches the decrypted credential', () => {
 			expect(field).toBeDefined();
 		});

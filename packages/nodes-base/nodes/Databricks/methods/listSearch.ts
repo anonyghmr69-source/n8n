@@ -9,6 +9,7 @@ import {
 	getActiveCredentialType,
 	getHost,
 	makePermissionErrorLegible,
+	sanitizeApiMessage,
 } from '../actions/helpers';
 
 // Dropdown requests never pass through the router, so its permission-error hook
@@ -197,7 +198,7 @@ export async function getSchemas(
 
 		return { results: allSchemas };
 	} catch (e) {
-		const message = e instanceof Error ? e.message : String(e);
+		const message = sanitizeApiMessage(e instanceof Error ? e.message : String(e));
 		return {
 			results: [
 				{ name: `Error loading schemas for catalog ${selectedCatalog}: ${message}`, value: '' },
@@ -292,7 +293,7 @@ export async function getVolumes(
 
 		return { results: allResults };
 	} catch (e) {
-		const message = e instanceof Error ? e.message : String(e);
+		const message = sanitizeApiMessage(e instanceof Error ? e.message : String(e));
 		return {
 			results: [
 				{
@@ -353,7 +354,7 @@ export async function getTables(
 
 		return { results: allResults };
 	} catch (e) {
-		const message = e instanceof Error ? e.message : String(e);
+		const message = sanitizeApiMessage(e instanceof Error ? e.message : String(e));
 		return {
 			results: [
 				{
@@ -414,7 +415,7 @@ export async function getFunctions(
 
 		return { results: allResults };
 	} catch (e) {
-		const message = e instanceof Error ? e.message : String(e);
+		const message = sanitizeApiMessage(e instanceof Error ? e.message : String(e));
 		return {
 			results: [
 				{

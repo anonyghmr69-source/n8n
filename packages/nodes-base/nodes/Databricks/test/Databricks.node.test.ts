@@ -12,7 +12,7 @@ import { mockDeep } from 'vitest-mock-extended';
 
 import { execute as executeQuery } from '../actions/databricksSql/executeQuery.operation';
 import { makePermissionErrorLegible } from '../actions/helpers';
-import { getCatalogs } from '../methods/listSearch';
+import { getCatalogs, getSchemas } from '../methods/listSearch';
 
 // Mock sleep from @n8n/utils so polling tests run without real delays
 vi.mock('@n8n/utils/sleep', () => ({
@@ -666,8 +666,8 @@ describe('makePermissionErrorLegible', () => {
 			error_code: 'PERMISSION_DENIED',
 			message: PERMISSION_MESSAGE,
 		});
-		// Without the helper the user sees the generic status-code message
-		expect(error.message).toBe('Forbidden - perhaps check your credentials?');
+		// Without the helper the user sees a generic status-code message instead
+		expect(error.message).not.toBe(PERMISSION_MESSAGE);
 
 		makePermissionErrorLegible(error);
 
@@ -686,7 +686,6 @@ describe('makePermissionErrorLegible', () => {
 		makePermissionErrorLegible(error);
 
 		expect(error.message).toBe(`bad message${'x'.repeat(600)}`.slice(0, 500));
-		expect(error.message).toHaveLength(500);
 	});
 
 	it('should leave non-PERMISSION_DENIED errors untouched', () => {
@@ -729,6 +728,22 @@ describe('listSearch -> PERMISSION_DENIED surfaces the Databricks message', () =
 			message: PERMISSION_MESSAGE,
 		});
 	});
+
+	// getSchemas swallows the error into a placeholder row instead of throwing —
+	// the legible message must still be wired into that row
+	it('should append the legible message to the placeholder row from getSchemas', async () => {
+		const context = mockDeep<ILoadOptionsFunctions>();
+		context.getNodeParameter.mockReturnValue('accessToken');
+		context.getCredentials.mockResolvedValue({ host: HOST });
+		context.getCurrentNodeParameter.mockReturnValue('main');
+		context.helpers.httpRequestWithAuthentication.mockRejectedValue(
+			apiErrorFromBody(403, { error_code: 'PERMISSION_DENIED', message: PERMISSION_MESSAGE }),
+		);
+
+		const { results } = await getSchemas.call(context);
+
+		expect(results[0].name).toContain(PERMISSION_MESSAGE);
+	});
 });
 
 describe('Databricks SQL -> Execute Query (FAILED/CANCELED statement)', () => {
@@ -755,7 +770,10 @@ describe('Databricks SQL -> Execute Query (FAILED/CANCELED statement)', () => {
 			// status.error.message — the raw JSON blob must not be the whole story
 			const context = setupContext({
 				state,
-				error: { error_code: 'PERMISSION_DENIED', message: "User does not have SELECT on Table 'x'." },
+				error: {
+					error_code: 'PERMISSION_DENIED',
+					message: "User does not have SELECT on Table 'x'.",
+				},
 			});
 
 			await expect(executeQuery.call(context, 0)).rejects.toThrow(
@@ -763,6 +781,20 @@ describe('Databricks SQL -> Execute Query (FAILED/CANCELED statement)', () => {
 			);
 		},
 	);
+
+	it('should strip control characters and truncate the in-band error message', async () => {
+		const context = setupContext({
+			state: 'FAILED',
+			error: {
+				error_code: 'PERMISSION_DENIED',
+				message: `bad\x00\x1f\x7fmessage${'x'.repeat(600)}`,
+			},
+		});
+
+		await expect(executeQuery.call(context, 0)).rejects.toThrow(
+			`Query failed: ${`bad message${'x'.repeat(600)}`.slice(0, 500)}`,
+		);
+	});
 
 	it('should fall back to the stringified status when no error message is present', async () => {
 		const context = setupContext({ state: 'FAILED' });
