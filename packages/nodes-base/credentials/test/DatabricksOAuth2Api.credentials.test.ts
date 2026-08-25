@@ -48,11 +48,56 @@ describe('DatabricksOAuth2Api Credential', () => {
 	describe('scope', () => {
 		const field = property('scope');
 
-		it('should stay hidden and add offline_access only for the authorization code grant', () => {
+		// Hidden is load-bearing: an editable scope property would make
+		// OauthService.getOAuthCredentials keep stale stored scopes on reconnect
+		it('should stay hidden and force offline_access on the authorization code grant', () => {
 			expect(field?.type).toBe('hidden');
 			expect(field?.default).toBe(
-				'={{$self["grantType"] === "authorizationCode" ? "all-apis offline_access" : "all-apis"}}',
+				'={{$self["customScopes"] ? ($self["enabledScopes"] + ($self["grantType"] === "authorizationCode" && !$self["enabledScopes"].includes("offline_access") ? " offline_access" : "")) : ($self["grantType"] === "authorizationCode" ? "all-apis offline_access" : "all-apis")}}',
 			);
+		});
+
+		const evaluate = (customScopes: boolean, enabledScopes: string, grantType: string) => {
+			const $self = { customScopes, enabledScopes, grantType };
+			// Mirrors the expression above so scope combinations are checked as values,
+			// not only as an opaque string
+			return $self.customScopes
+				? $self.enabledScopes +
+						($self.grantType === 'authorizationCode' &&
+						!$self.enabledScopes.includes('offline_access')
+							? ' offline_access'
+							: '')
+				: $self.grantType === 'authorizationCode'
+					? 'all-apis offline_access'
+					: 'all-apis';
+		};
+
+		it.each([
+			[false, 'all-apis', 'clientCredentials', 'all-apis'],
+			[false, 'all-apis', 'authorizationCode', 'all-apis offline_access'],
+			[true, 'sql files', 'clientCredentials', 'sql files'],
+			[true, 'sql files', 'authorizationCode', 'sql files offline_access'],
+			[true, 'sql offline_access', 'authorizationCode', 'sql offline_access'],
+		])(
+			'customScopes=%s enabledScopes=%s %s -> %s',
+			(customScopes, enabledScopes, grantType, expected) => {
+				expect(evaluate(customScopes, enabledScopes, grantType)).toBe(expected);
+			},
+		);
+	});
+
+	describe('custom scopes fields', () => {
+		it('should default customScopes off so existing credentials keep the default scope', () => {
+			const field = property('customScopes');
+			expect(field?.type).toBe('boolean');
+			expect(field?.default).toBe(false);
+		});
+
+		it('should only show enabledScopes and the offline_access notice with customScopes on', () => {
+			for (const name of ['enabledScopes', 'customScopesNotice']) {
+				expect(property(name)?.displayOptions).toEqual({ show: { customScopes: [true] } });
+			}
+			expect(property('enabledScopes')?.default).toBe('all-apis');
 		});
 	});
 

@@ -39,6 +39,37 @@ export class DatabricksOAuth2Api implements ICredentialType {
 			default: 'clientCredentials',
 		},
 		{
+			displayName: 'Custom Scopes',
+			name: 'customScopes',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to define custom OAuth scopes instead of the default all-apis',
+		},
+		{
+			displayName:
+				'The default scope needed for the node to work (<code>all-apis</code>) is already set. If you change it the node may not function correctly. For the Authorization Code (User) grant, <code>offline_access</code> is required to keep the connection alive past one hour — it is added automatically if you leave it out.',
+			name: 'customScopesNotice',
+			type: 'notice',
+			default: '',
+			displayOptions: {
+				show: {
+					customScopes: [true],
+				},
+			},
+		},
+		{
+			displayName: 'Enabled Scopes',
+			name: 'enabledScopes',
+			type: 'string',
+			displayOptions: {
+				show: {
+					customScopes: [true],
+				},
+			},
+			default: 'all-apis',
+			description: 'Space-separated OAuth scopes to request',
+		},
+		{
 			// Trailing slash is stripped because users paste the host straight from the
 			// browser, and `host/` + `/oidc/...` yields a double slash Databricks 404s on
 			displayName: 'Authorization URL',
@@ -56,16 +87,19 @@ export class DatabricksOAuth2Api implements ICredentialType {
 		},
 		{
 			// offline_access is what makes Databricks issue a refresh token, so the
-			// user grant survives past the one-hour access token. This relies on the
-			// legacy-stored-scope cleanup in OauthService.getOAuthCredentials: do NOT
-			// add this credential to GENERIC_OAUTH2_CREDENTIALS_WITH_EDITABLE_SCOPE
-			// (packages/cli/src/constants.ts), or old credentials with a stored
-			// `scope: 'all-apis'` would keep shadowing this expression on reconnect.
+			// user grant survives past the one-hour access token; it is force-appended
+			// on that grant even with custom scopes. `scope` must stay hidden and this
+			// credential must stay OUT of GENERIC_OAUTH2_CREDENTIALS_WITH_EDITABLE_SCOPE
+			// (packages/cli/src/constants.ts): the legacy-stored-scope cleanup in
+			// OauthService.getOAuthCredentials only then deletes stale stored scopes
+			// (e.g. `all-apis` on a credential later switched to the user grant), letting
+			// this expression win on reconnect. Custom scopes live in the separate
+			// customScopes/enabledScopes fields, which that cleanup never touches.
 			displayName: 'Scope',
 			name: 'scope',
 			type: 'hidden',
 			default:
-				'={{$self["grantType"] === "authorizationCode" ? "all-apis offline_access" : "all-apis"}}',
+				'={{$self["customScopes"] ? ($self["enabledScopes"] + ($self["grantType"] === "authorizationCode" && !$self["enabledScopes"].includes("offline_access") ? " offline_access" : "")) : ($self["grantType"] === "authorizationCode" ? "all-apis offline_access" : "all-apis")}}',
 		},
 		{
 			displayName: 'Use PKCE',
