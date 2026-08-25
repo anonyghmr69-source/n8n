@@ -99,7 +99,8 @@ scope, RBAC denial. Add whichever apply, matching the nearest existing tests:
   `PUT` with the exact sentinel keeps the secret; any other value replaces it;
   the sentinel is never persisted as a real secret.
 - Migration: path, method, status codes, scope, and response contract are
-  unchanged.
+  unchanged. Tests alone cannot show this — see
+  [Verifying a migration](#verifying-a-migration).
 
 ## Migrating legacy EOV endpoints
 
@@ -146,3 +147,74 @@ not templates.
   — never extend them).
 - For complex legacy-only, multipart, or non-standard endpoints, study the
   nearest existing handler first.
+- When you extract a shared request shape for two routes (e.g. one create/update
+  pair), keep each field in its original position and remove the ones a route does
+  not take by destructuring them out. The generator emits properties in shape
+  order, so moving a field rewrites the whole `*.generated.yml` for the route you
+  were not even changing, and the reviewer cannot see your real diff.
+- Generated YAML counts toward the **1,000-line PR limit**. Only tests, `*.md`, and
+  the lockfile are excluded (`EXCLUDE_PATTERNS` in
+  `.github/scripts/quality/check-pr-size.mjs`), so a one-route migration can exceed
+  the limit on generator output alone. A maintainer then has to comment
+  `/size-limit-override`; ask early rather than at merge time.
+
+## Verifying a migration
+
+The tests prove the new code works. They do not prove the old behavior survived,
+because they were written against the new code. Everything here is about the
+second question.
+
+**Diff the live responses against master.** This is the one step that cannot be
+skipped. Run the endpoint on two instances — one on master, one on the branch —
+and compare status, body, and error message for the same requests. On
+`POST /workflows` this found 22 status-code differences and two 500s that a code
+review had already passed. Reading the old YAML next to the new Zod schema does
+not find them.
+
+Two instances need separate data directories and ports, and n8n's task broker
+defaults to 5679, so give it its own port too. Set `N8N_USER_FOLDER` **inline on the
+same command** — a separate `export` does not reach the process, and n8n then falls
+back to `$HOME` and writes to your real `~/.n8n` with no warning. It also appends
+`.n8n` itself, so the data lands in `<N8N_USER_FOLDER>/.n8n`
+(`packages/@n8n/config/src/utils/utils.ts`). Run `ls` on that path before you send
+a request.
+
+```
+N8N_USER_FOLDER=/tmp/n8n-master N8N_PORT=5681 N8N_RUNNERS_BROKER_PORT=5691 pnpm start
+```
+
+Build the request corpus from the legacy `spec/paths/*.yml` for the route — every
+documented field, each required field missing, each read-only field sent, and the
+type-confusion cases (string for number, array for object, `null` for each
+nullable). Script the replay; a handful of manual curls will not cover it.
+
+**Check the shapes a legacy handler produced by accident.** A legacy response was
+whatever the handler happened to return, so confirm each of these against master
+rather than against the spec:
+
+- A field that is *absent* versus present-and-`null`. `activeVersion` omitted is
+  not the same response as `activeVersion: null`. Use a conditional spread when
+  the route must omit it.
+- Fields that only one route in a pair returns (`shared`, relation objects) — see
+  the relation-loading note in [SKILL.md](SKILL.md#dtos).
+- Query-param coercion. Test the boolean and numeric edges (`""`, `"0"`,
+  `"false"`, `"TRUE"`, absent) on both instances; the old validator and a Zod DTO
+  do not coerce identically.
+
+**Request a route the PR did not migrate.** A shared DTO or schema change can break
+the bundled spec so it no longer compiles at startup. Every legacy route then
+returns a 500 while the migrated one looks fine, and no test catches it because the
+tests do not build the bundle.
+
+**Merge master in before you merge.** The spec generator is shared, so any change to
+it on master makes every open branch's committed `*.generated.yml` stale.
+`generated-spec-drift.test.ts` then fails — but only on the merge commit, which
+means the PR shows green, approved, and `MERGEABLE` while the merge queue rejects
+it. `gh pr checks` does not display `merge_group` runs; look for the run on
+`gh-readonly-queue/master/pr-<number>-<sha>`. Re-running `pnpm build` after the
+merge regenerates the fragment.
+
+**Read the generated diff line by line.** Confirm every changed line is one you
+meant to change. Unexplained churn in a `*.generated.yml` is the signal that a
+shape moved or a shared schema shifted, and it is far cheaper to find here than in
+review.
