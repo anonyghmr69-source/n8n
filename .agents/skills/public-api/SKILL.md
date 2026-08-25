@@ -126,23 +126,14 @@ model; reuse only what applies. Decorators, all from `@n8n/decorators`:
 - Build the public response shape explicitly; don't return an ORM entity and lean
   on `@ApiResponse` stripping to hide fields.
 - Treat the output DTO as an allowlist. Re-check nested relations, ownership
-  fields, tokens, and encrypted values.
-- Make input DTOs strict so unknown/partial fields aren't silently accepted:
-  `Z.class(shape, { strict: true })` (`packages/@n8n/api-types/src/zod-class.ts`).
-  Without the option the schema strips unknown keys instead of rejecting them.
-  `extend` on a strict class stays strict.
-- **Keep output DTOs permissive.** The registry runs
-  `route.responseDto.parse(result)` (`public-api-controller.registry.ts`), so a
-  value the response schema rejects is a **500**, not a 400 — and the client sees
-  it on a read of data it never wrote. An allowlist is about *which* fields you
-  return; it does not license constraining their values. Anything a legacy row may
-  hold (a null, an empty string, an old enum member) has to pass.
-- The response shape follows what the route **loaded**. TypeORM relations are
-  opt-in, and a flat `relations: ['shared']` does not nest — the nested form is
-  `relations: { shared: { project: true }, activeVersion: true }` (both are in
-  `packages/@n8n/db/src/repositories/workflow.repository.ts`). Two routes over one
-  entity return different shapes for this reason alone, so read the query, not the
-  entity, when you write the DTO.
+  fields, tokens, and encrypted values. Allowlist the *fields*, not their values:
+  the registry `.parse()`s the result, so a value the schema rejects is a **500**
+  on a read, and anything a legacy row may hold has to pass.
+- Make input DTOs strict so unknown fields aren't silently stripped:
+  `Z.class(shape, { strict: true })`.
+- The response shape follows the relations the route **loaded**, not the entity —
+  and TypeORM relations are opt-in and don't nest via a flat array. Two routes over
+  one entity differ for this reason alone.
 - Secrets: never return a real secret; use the resource's sentinel/placeholder
   (or omit). See [Updates and write-only secrets](reference.md#updates-and-write-only-secrets).
 
