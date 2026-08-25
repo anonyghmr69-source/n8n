@@ -804,6 +804,30 @@ describe('WorkflowCompilerService', () => {
 			expect(compiled.connections.__eval_trigger).toEqual({
 				main: [[{ node: 'Agent', type: 'main', index: 0 }]],
 			});
+			// The real trigger's own edge into Agent is severed, not left dangling
+			// alongside __eval_trigger's new one.
+			expect(compiled.connections.UserTrigger).toBeUndefined();
+		});
+
+		it("severs the real trigger's edge regardless of connection key order (TRUST-407)", () => {
+			// Evaluation Trigger listed BEFORE the real trigger in `connections` —
+			// findUserTriggerEdgeTo must not just splice out whichever edge it
+			// encounters first while iterating.
+			const reordered: IWorkflowBase = {
+				...workflowWithExistingEvalNodes(),
+				connections: {
+					'Old Eval Trigger': { main: [[{ node: 'Agent', type: 'main', index: 0 }]] },
+					UserTrigger: { main: [[{ node: 'Agent', type: 'main', index: 0 }]] },
+					Agent: { main: [[{ node: 'Old Set Metrics', type: 'main', index: 0 }]] },
+				},
+			};
+
+			const compiled = compiler.compile(reordered, baseConfig());
+
+			expect(compiled.connections.UserTrigger).toBeUndefined();
+			expect(compiled.connections.__eval_trigger).toEqual({
+				main: [[{ node: 'Agent', type: 'main', index: 0 }]],
+			});
 		});
 
 		it('disables Set Metrics nodes instead of removing them (structure preserved)', () => {
@@ -820,6 +844,66 @@ describe('WorkflowCompilerService', () => {
 			const isEval = compiled.nodes.find((n) => n.name === 'Is Eval Run');
 			expect(isEval).toBeDefined();
 			expect(isEval!.disabled).toBeUndefined();
+		});
+
+		// A workflow built entirely around evaluation (TRUST-407): the pre-existing
+		// EvaluationTrigger is the workflow's ONLY trigger, feeding the entry node
+		// directly — unlike `workflowWithExistingEvalNodes` above, there is no separate
+		// non-evaluation trigger to fall back on once the old trigger is removed.
+		function workflowWithOnlyEvaluationTrigger(): IWorkflowBase {
+			return {
+				...baseWorkflow(),
+				connections: {
+					'Old Eval Trigger': { main: [[{ node: 'Agent', type: 'main', index: 0 }]] },
+				},
+				nodes: [
+					baseWorkflow().nodes.find((n) => n.name === 'Agent')!,
+					{
+						id: 'n-old-trigger',
+						name: 'Old Eval Trigger',
+						type: EVALUATION_TRIGGER_NODE_TYPE,
+						typeVersion: 4.6,
+						position: [0, 200],
+						parameters: {},
+					},
+				],
+			} as unknown as IWorkflowBase;
+		}
+
+		it('compiles a workflow whose only trigger is the pre-existing EvaluationTrigger (TRUST-407)', () => {
+			const compiled = compiler.compile(workflowWithOnlyEvaluationTrigger(), baseConfig());
+
+			expect(compiled.nodes.find((n) => n.name === 'Old Eval Trigger')).toBeUndefined();
+			expect(compiled.connections['Old Eval Trigger']).toBeUndefined();
+			expect(compiled.connections.__eval_trigger).toEqual({
+				main: [[{ node: 'Agent', type: 'main', index: 0 }]],
+			});
+		});
+
+		it('rewrites expressions referencing the sole pre-existing EvaluationTrigger before removing it (TRUST-407)', () => {
+			const config = baseConfig();
+			config.metrics = [
+				{
+					id: 'm-expr',
+					name: 'Matches dataset',
+					type: 'expression',
+					config: {
+						expression: '={{ $("Old Eval Trigger").item.json.expectedAnswer === $json.output }}',
+						outputType: 'boolean',
+					},
+				},
+			];
+
+			const compiled = compiler.compile(workflowWithOnlyEvaluationTrigger(), config);
+			const metric = compiled.nodes.find((n) => n.name === '__eval_metric_m-expr')!;
+			const assignedValue = (metric.parameters.metrics as { assignments: Array<{ value: string }> })
+				.assignments[0].value;
+
+			// The reference to the (now-deleted) old trigger was rewritten to
+			// __eval_trigger — left as-is, this would fail at runtime with
+			// "Referenced node doesn't exist".
+			expect(assignedValue).toContain('$("__eval_trigger")');
+			expect(assignedValue).not.toContain('$("Old Eval Trigger")');
 		});
 	});
 });

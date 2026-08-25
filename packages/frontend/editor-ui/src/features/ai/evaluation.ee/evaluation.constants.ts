@@ -207,6 +207,7 @@ const TEST_RUN_ERROR_CODES = {
 	SET_METRICS_NODE_NOT_CONFIGURED: 'SET_METRICS_NODE_NOT_CONFIGURED',
 	CANT_FETCH_TEST_CASES: 'CANT_FETCH_TEST_CASES',
 	PARTIAL_CASES_FAILED: 'PARTIAL_CASES_FAILED',
+	COMPILATION_FAILED: 'COMPILATION_FAILED',
 } as const;
 
 export type TestRunErrorCode = (typeof TEST_RUN_ERROR_CODES)[keyof typeof TEST_RUN_ERROR_CODES];
@@ -226,6 +227,7 @@ const testRunErrorDictionary: Partial<Record<TestRunErrorCode, BaseTextKey>> = {
 	EVALUATION_TRIGGER_NOT_CONFIGURED: 'evaluation.listRuns.error.evaluationTriggerNotConfigured',
 	EVALUATION_TRIGGER_DISABLED: 'evaluation.listRuns.error.evaluationTriggerDisabled',
 	EVALUATION_CONFIG_NOT_FOUND: 'evaluation.listRuns.error.evaluationConfigNotFound',
+	COMPILATION_FAILED: 'evaluation.listRuns.error.compilationFailed',
 	SET_OUTPUTS_NODE_NOT_CONFIGURED: 'evaluation.listRuns.error.setOutputsNodeNotConfigured',
 	SET_METRICS_NODE_NOT_FOUND: 'evaluation.listRuns.error.setMetricsNodeNotFound',
 	SET_METRICS_NODE_NOT_CONFIGURED: 'evaluation.listRuns.error.setMetricsNodeNotConfigured',
