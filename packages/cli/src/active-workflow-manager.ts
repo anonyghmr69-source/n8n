@@ -44,6 +44,9 @@ import { ActivationErrorsService } from '@/activation-errors.service';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { ExternalHooks } from '@/external-hooks';
 import { NodeTypes } from '@/node-types';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { resolvePolicyProjectId } from '@/policy/policy-project';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { Push } from '@/push';
 import { Publisher } from '@/scaling/pubsub/publisher.service';
 import { PubSubCommandMap } from '@/scaling/pubsub/pubsub.event-map';
@@ -51,6 +54,7 @@ import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-tri
 import { PollTriggerJobRegistrar } from '@/scheduling/poll-trigger-node/poll-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { ActiveWorkflowsService } from '@/services/active-workflows.service';
+import { OwnershipService } from '@/services/ownership.service';
 import * as WebhookHelpers from '@/webhooks/webhook-helpers';
 import { WebhookService } from '@/webhooks/webhook.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -89,6 +93,8 @@ export class ActiveWorkflowManager {
 		private readonly eventBus: MessageEventBus,
 		private readonly scheduleTriggerJobRegistrar: ScheduleTriggerJobRegistrar,
 		private readonly pollTriggerJobRegistrar: PollTriggerJobRegistrar,
+		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly ownershipService: OwnershipService,
 	) {
 		this.logger = this.logger.scoped(['workflow-activation']);
 	}
@@ -468,6 +474,9 @@ export class ActiveWorkflowManager {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
 			this.executeErrorWorkflow(error, workflowForError, 'internal');
 
+			// A policy block is permanent until policy or workflow changes; don't retry.
+			if (error instanceof PolicyViolationError) return;
+
 			// do not keep trying to activate on authorization error
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-call
 			if (error.message.includes('Authorization')) return;
@@ -582,6 +591,13 @@ export class ActiveWorkflowManager {
 
 			dbWorkflow.nodes = nodes;
 			dbWorkflow.connections = connections;
+
+			// Trigger and poller nodes run code at registration, so this gates startup
+			// and leadership change too, not just the activate button.
+			await this.policyEnforcementService.enforceWorkflowPublish({
+				workflow: { id: dbWorkflow.id, name: dbWorkflow.name, nodes },
+				projectId: await resolvePolicyProjectId(this.ownershipService, this.logger, dbWorkflow.id),
+			});
 
 			workflow = new Workflow({
 				id: dbWorkflow.id,
@@ -843,6 +859,14 @@ export class ActiveWorkflowManager {
 				await this.add(workflowId, activationMode, workflowData, { shouldPublish: false });
 			} catch (error) {
 				this.errorReporter.error(error);
+
+				// Permanent, so leave the queue instead of retrying forever; the next
+				// publish enqueues a fresh attempt.
+				if (error instanceof PolicyViolationError) {
+					this.removeQueuedWorkflowActivation(workflowId);
+					return;
+				}
+
 				const queuedActivation = this.queuedActivations[workflowId];
 				if (!queuedActivation) {
 					return;

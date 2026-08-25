@@ -55,6 +55,7 @@ import { RedactionEnforcementService } from '@/modules/redaction/redaction-enfor
 import { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { resolvePolicyProjectId } from '@/policy/policy-project';
 import type { ListQuery } from '@/requests';
 import { hasSharing } from '@/requests';
 import { PollTriggerJobRegistrar } from '@/scheduling/poll-trigger-node/poll-trigger-job-registrar';
@@ -883,6 +884,18 @@ export class WorkflowService {
 				description: getErrorDescription(error),
 			});
 		}
+
+		// No grandfathering: activation makes the whole graph autonomous, and even a
+		// same-version republish re-registers the triggers. Polices the version being
+		// published, not the hook's candidate — only the version row gets registered.
+		await this.policyEnforcementService.enforceWorkflowPublish({
+			workflow: {
+				id: workflowId,
+				name: workflow.name,
+				nodes: versionToActivate.nodes,
+			},
+			projectId: await resolvePolicyProjectId(this.ownershipService, this.logger, workflowId),
+		});
 
 		// re-applying the already-published version (e.g. a settings-only update)
 		// publishes no new version, so the review gate must not block it.
